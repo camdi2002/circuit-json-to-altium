@@ -202,24 +202,61 @@ function createRectRecordFields({
   const center = asPoint(graphic.center)
   const width = asNumber(graphic.width)
   const height = asNumber(graphic.height)
-  const normalizedRotationDegrees =
-    ((asNumber(graphic.rotation) % 360) + 360) % 360
-  if (!center || width <= 0 || height <= 0 || normalizedRotationDegrees !== 0) {
+  if (!center || width <= 0 || height <= 0) {
     return undefined
   }
-  const altiumFirstCorner = circuitToAltiumSchematicPoint({
-    x: center.x - width / 2,
-    y: center.y - height / 2,
-  })
-  const altiumSecondCorner = circuitToAltiumSchematicPoint({
-    x: center.x + width / 2,
-    y: center.y + height / 2,
-  })
+  const normalizedRotationDegrees =
+    ((asNumber(graphic.rotation) % 360) + 360) % 360
   const isFilled = graphic.is_filled === true
   const altiumColor = getAltiumColor({
     graphic,
     colorFieldName: "color",
     fallbackAltiumColor: ALTIUM_SCHEMATIC_GRAPHIC_COLOR,
+  })
+  const fillAltiumColor = getAltiumColor({
+    graphic,
+    colorFieldName: "fill_color",
+    fallbackAltiumColor: isFilled ? altiumColor : ALTIUM_SCHEMATIC_WHITE,
+  })
+  if (normalizedRotationDegrees % 90 !== 0) {
+    const radians = (normalizedRotationDegrees * Math.PI) / 180
+    const cos = Math.cos(radians)
+    const sin = Math.sin(radians)
+    const corners = [
+      { dx: -width / 2, dy: -height / 2 },
+      { dx: width / 2, dy: -height / 2 },
+      { dx: width / 2, dy: height / 2 },
+      { dx: -width / 2, dy: height / 2 },
+    ].map(({ dx, dy }) =>
+      circuitToAltiumSchematicPoint({
+        x: center.x + dx * cos - dy * sin,
+        y: center.y + dx * sin + dy * cos,
+      }),
+    )
+    const polyPoints = isFilled ? corners : [...corners, corners[0]!]
+    return [
+      `RECORD=${isFilled ? 7 : 6}`,
+      ...getOwnedGraphicRecordFields({ altiumComponentRecordIndex, graphic }),
+      `LOCATIONCOUNT=${polyPoints.length}`,
+      ...polyPoints.flatMap((pt, idx) => [
+        `X${idx + 1}=${pt.x}`,
+        `Y${idx + 1}=${pt.y}`,
+      ]),
+      `COLOR=${altiumColor}`,
+      ...(isFilled ? [`AREACOLOR=${fillAltiumColor}`, "ISSOLID=T"] : []),
+    ]
+  }
+  const swapSpan =
+    normalizedRotationDegrees === 90 || normalizedRotationDegrees === 270
+  const spanWidth = swapSpan ? height : width
+  const spanHeight = swapSpan ? width : height
+  const altiumFirstCorner = circuitToAltiumSchematicPoint({
+    x: center.x - spanWidth / 2,
+    y: center.y - spanHeight / 2,
+  })
+  const altiumSecondCorner = circuitToAltiumSchematicPoint({
+    x: center.x + spanWidth / 2,
+    y: center.y + spanHeight / 2,
   })
   return [
     "RECORD=14",
@@ -232,7 +269,7 @@ function createRectRecordFields({
     `CORNER.X=${altiumSecondCorner.x}`,
     `CORNER.Y=${altiumSecondCorner.y}`,
     `COLOR=${altiumColor}`,
-    `AREACOLOR=${getAltiumColor({ graphic, colorFieldName: "fill_color", fallbackAltiumColor: isFilled ? altiumColor : ALTIUM_SCHEMATIC_WHITE })}`,
+    `AREACOLOR=${fillAltiumColor}`,
     `ISSOLID=${isFilled ? "T" : "F"}`,
   ]
 }
